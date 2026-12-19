@@ -75,6 +75,11 @@ export interface CompanyRules {
   consumableWarehouses: string[];
   /** 계정 코드 → 그 계정 창고코드의 앞자리들. 다르면 경고 */
   warehousePrefixes: Record<string, string[]>;
+  /**
+   * 전표 종류 → 칸 → 기대값. 값이 다르면 경고 ("" = 비워야 함).
+   * 예: {"purchase": {"IO_TYPE": "21", "EMP_CD": ""}}
+   */
+  expectFields: Record<string, Record<string, string>>;
 }
 
 export const EMPTY_RULES: CompanyRules = {
@@ -82,6 +87,7 @@ export const EMPTY_RULES: CompanyRules = {
   productionAccounts: [],
   consumableWarehouses: [],
   warehousePrefixes: {},
+  expectFields: {},
 };
 
 /** 패키지 폴더 (dist/types 또는 src/types 에서 두 칸 위) */
@@ -120,8 +126,25 @@ export function parseRules(raw: unknown): CompanyRules {
       warehousePrefixes[k] = strList(v, `warehousePrefixes.${k}`);
     }
   }
+  const expectFields: Record<string, Record<string, string>> = {};
+  if (r.expectFields !== undefined) {
+    if (typeof r.expectFields !== 'object' || r.expectFields === null || Array.isArray(r.expectFields)) {
+      throw new Error('규칙 파일의 expectFields는 {"purchase": {"칸": "값"}} 이어야 합니다');
+    }
+    for (const [kind, fields] of Object.entries(r.expectFields)) {
+      if (typeof fields !== 'object' || fields === null || Array.isArray(fields)) {
+        throw new Error(`규칙 파일 expectFields.${kind}는 {"칸": "값"} 이어야 합니다`);
+      }
+      expectFields[kind] = {};
+      for (const [k, v] of Object.entries(fields)) {
+        if (typeof v !== 'string') throw new Error(`규칙 파일 expectFields.${kind}.${k}는 문자열이어야 합니다`);
+        expectFields[kind][k] = v;
+      }
+    }
+  }
   return {
     labels,
+    expectFields,
     productionAccounts: strList(r.productionAccounts, 'productionAccounts'),
     consumableWarehouses: strList(r.consumableWarehouses, 'consumableWarehouses'),
     warehousePrefixes,

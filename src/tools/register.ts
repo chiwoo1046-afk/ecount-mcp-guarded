@@ -52,11 +52,18 @@ export interface RegisterContext {
 }
 
 function saveResult(result: SaveApiResponseData) {
+  const failed = Number(result.FailCnt ?? 0);
+  const success = Number(result.SuccessCnt ?? 0);
+  const details = result.ResultDetails ?? [];
   return {
-    success: result.SuccessCnt,
-    failed: result.FailCnt,
+    success,
+    failed,
     slipNos: result.SlipNos,
-    details: result.ResultDetails,
+    // 실패한 전표 묶음만 따로 (공식: Status 200이어도 FailCnt가 있을 수 있음)
+    failedDetails: details.filter((d) => d && d.IsSuccess === false),
+    details,
+    traceId: result.TRACE_ID,
+    quantityInfo: result.QUANTITY_INFO,
   };
 }
 
@@ -462,20 +469,29 @@ export function registerTools(server: McpServer, ctx: RegisterContext): void {
         const result = (await item.execute()) as SaveApiResponseData;
         const out = saveResult(result);
         await ctx.audit.write({
-          event: 'saved',
+          event: out.failed > 0 ? (out.success > 0 ? 'partial' : 'save_failed') : 'saved',
           token: item.token,
           kind: item.kind,
           account: item.account,
           rowCount: item.rows.length,
           result: out,
         });
-        return formatResult({
-          saved: true,
+        const body = {
+          saved: out.failed === 0,
           종류: KIND_LABELS[item.kind],
-          계정: item.account,
+          계정: accountName(item.account, rules),
           서버: serverName,
+          ...(out.failed > 0
+            ? {
+                주의:
+                  out.success > 0
+                    ? `${out.success}건은 저장되고 ${out.failed}건은 실패했습니다. 저장된 전표를 확인하고, 실패한 줄만 고쳐서 새로 미리보기 하세요 (전체를 다시 넣으면 중복).`
+                    : `${out.failed}건 모두 실패했습니다. 저장된 것은 없습니다. failedDetails를 보고 고쳐서 새로 미리보기 하세요.`,
+              }
+            : {}),
           ...out,
-        });
+        };
+        return out.failed > 0 ? { ...formatResult(body), isError: true as const } : formatResult(body);
       } catch (error) {
         await ctx.audit.write({
           event: 'failed',

@@ -71,7 +71,8 @@ Windows: 시작 → "시스템 환경 변수 편집" → 환경 변수 → 사�
   "labels": { "111111": "생산", "222222": "판매A", "333333": "판매B" },
   "productionAccounts": ["111111"],
   "consumableWarehouses": ["104", "204"],
-  "warehousePrefixes": { "222222": ["1"], "333333": ["2", "5"] }
+  "warehousePrefixes": { "222222": ["1"], "333333": ["2", "5"] },
+  "expectFields": { "purchase": { "IO_TYPE": "21" } }
 }
 ```
 
@@ -81,6 +82,7 @@ Windows: 시작 → "시스템 환경 변수 편집" → 환경 변수 → 사�
 | `productionAccounts` | 생산입고·생산불출·작업지시서를 이 계정에서만 허용 (다른 계정이면 **막음**). 이 계정에 구매·판매를 넣으면 경고 |
 | `consumableWarehouses` | 이 창고를 쓰면 경고 |
 | `warehousePrefixes` | 계정 창고코드의 앞자리. 다르면 경고 |
+| `expectFields` | 전표 종류별 칸의 보통 값. 다르면 경고 (`""`는 비워야 하는 칸) |
 
 ## Claude Code 등록
 
@@ -116,7 +118,8 @@ claude mcp add ecount --scope user -e ECOUNT_USE_TEST_SERVER=true -e ECOUNT_MODE
 | API | 상태 |
 |---|---|
 | 품목조회, 재고현황(단건·다건), 창고별재고현황(단건·다건), 발주서조회 | 실제 계정에서 테스트 서버·실서버 동작 확인 |
-| **저장 API 전부** | **공식 설명서와 아직 대조하지 않았고 실제 저장도 시험하지 않았습니다.** 원본의 주소 중 일부(`BasicProduct/SaveBasicProduct`, `BasicCust/SaveBasicCust`)는 다른 문서와도 다릅니다. `write` 모드를 쓰기 전에 쓸 API마다 공식 설명서와 대조하세요 |
+| 구매입력 | 공식 설명서와 대조했습니다. 수량 필수, 거래유형·구매No.·부대비용·발주연동 등 칸 추가, 모르는 칸은 거부, 소수 자릿수·자동계산 없음(단가만 넣으면 공급가액·부가세 0원) 경고, 일부만 저장되면 `saved: false`와 실패 줄을 돌려줍니다. **실제 저장 시험은 아직입니다** |
+| **그 밖의 저장 API** | **공식 설명서와 아직 대조하지 않았고 실제 저장도 시험하지 않았습니다.** 원본의 주소 중 일부(`BasicProduct/SaveBasicProduct`, `BasicCust/SaveBasicCust`)는 다른 문서와도 다릅니다. `write` 모드를 쓰기 전에 쓸 API마다 공식 설명서와 대조하세요 |
 
 ## 이카운트 호출 제한
 

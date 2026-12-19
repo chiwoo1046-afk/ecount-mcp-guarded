@@ -20,6 +20,7 @@ const RULES: CompanyRules = {
   productionAccounts: ['111111'],
   consumableWarehouses: ['104', '204'],
   warehousePrefixes: { '222222': ['1'], '333333': ['2', '5'] },
+  expectFields: {},
 };
 
 describe('checkItems', () => {
@@ -78,6 +79,35 @@ describe('checkItems', () => {
     expect(checkItems('purchase', '222222', [{ ...base, IO_DATE: '2026-12-18' }], RULES, NOW).errors[0]).toContain(
       '형식'
     );
+  });
+
+  it('구매입력: 자릿수·자동계산 없음·발주 연동을 경고한다', () => {
+    const w = (row: Record<string, unknown>) =>
+      checkItems('purchase', '222222', [{ ...base, ...row }], RULES, NOW).warnings.join('\n');
+    expect(w({ QTY: '40.455', PRICE: '1000', SUPPLY_AMT: '40455', VAT_AMT: '4046' })).toContain('소수 2자리');
+    expect(w({ QTY: '10.50' })).not.toContain('소수 2자리');
+    expect(w({ PRICE: '2050.5' })).toContain('단가 2050.5에 소수');
+    expect(w({ SUPPLY_AMT: undefined, VAT_AMT: undefined })).toContain('자동계산되지 않아 0원');
+    expect(w({ VAT_AMT: undefined })).toContain('부가세가 없습니다');
+    expect(w({ PRICE: undefined, SUPPLY_AMT: undefined, VAT_AMT: undefined, USER_PRICE_VAT: '2255' })).toContain(
+      '단가(vat포함)만'
+    );
+    expect(w({ ORD_DATE: '20261210' })).toContain('발주번호');
+  });
+
+  it('단가 없는 줄(세 칸 모두 비움)은 경고하지 않는다', () => {
+    expect(
+      checkItems('purchase', '222222', [{ ...base, PRICE: undefined, SUPPLY_AMT: undefined, VAT_AMT: undefined }], RULES, NOW)
+        .warnings
+    ).toEqual([]);
+  });
+
+  it('회사별 기대값(expectFields)을 경고한다', () => {
+    const r = { ...RULES, expectFields: { purchase: { IO_TYPE: '21', EMP_CD: '' } } };
+    expect(checkItems('purchase', '222222', [{ ...base, IO_TYPE: '21' }], r, NOW).warnings).toEqual([]);
+    const w = checkItems('purchase', '222222', [{ ...base, EMP_CD: '007' }], r, NOW).warnings.join('\n');
+    expect(w).toContain('IO_TYPE가 보통 값 21');
+    expect(w).toContain('EMP_CD는 비워 두는 칸');
   });
 
   it('한국 날짜로 오늘을 계산한다', () => {
@@ -170,11 +200,23 @@ describe('규칙 파일', () => {
 describe('registerTools', () => {
   let dir: string;
   let saved: unknown[];
+  let partial = false;
 
   const fakeClient = () =>
     ({
       createPurchase: async (items: unknown[]) => {
         saved.push(items);
+        if (partial) {
+          return {
+            SuccessCnt: 1,
+            FailCnt: 1,
+            SlipNos: ['20261218-16'],
+            ResultDetails: [
+              { IsSuccess: true, TotalError: '[전표묶음1] OK', Errors: [], Code: null },
+              { IsSuccess: false, TotalError: '[전표묶음2] 품목코드 (필수)', Errors: [{ ColCd: 'PROD_CD', Message: '품목코드 (필수)' }], Code: null },
+            ],
+          };
+        }
         return { SuccessCnt: items.length, FailCnt: 0, SlipNos: ['20261218-16'], ResultDetails: [] };
       },
       getSessionInfo: () => ({ zone: 'CC', isValid: false, expiresAt: null }),
@@ -208,6 +250,7 @@ describe('registerTools', () => {
   beforeEach(async () => {
     dir = await mkdtemp(join(tmpdir(), 'ecount-mcp-'));
     saved = [];
+    partial = false;
   });
   afterEach(async () => {
     await rm(dir, { recursive: true, force: true });
@@ -253,6 +296,35 @@ describe('registerTools', () => {
     const log = (await readFile(audit.path, 'utf-8')).trim().split('\n').map((l) => JSON.parse(l));
     expect(log.map((e) => e.event)).toEqual(['preview', 'saved']);
     expect(JSON.stringify(log)).not.toMatch(/API_KEY|SESSION/);
+  });
+
+  it('모르는 칸·수량 없는 구매입력은 받지 않는다', async () => {
+    const { client } = await connect('write');
+    const row = { UPLOAD_SER_NO: '1', IO_DATE: todaySeoul(), CUST: 'C1', WH_CD: '100', PROD_CD: 'P1', QTY: '1' };
+    const typo = await client.callTool({ name: 'ecount_create_purchase', arguments: { account: '222222', items: [{ ...row, SUPLY_AMT: '1' }] } });
+    expect(typo.isError).toBe(true);
+    const { QTY: _q, ...noQty } = row;
+    const r = await client.callTool({ name: 'ecount_create_purchase', arguments: { account: '222222', items: [noQty] } });
+    expect(r.isError).toBe(true);
+    const ok = await client.callTool({ name: 'ecount_create_purchase', arguments: { account: '222222', items: [{ ...row, IO_TYPE: '21', DOC_NO: 'A-1234', CUST_AMT: '0' }] } });
+    expect(ok.isError).toBeFalsy();
+  });
+
+  it('일부 실패하면 saved=false와 실패 줄을 알려 준다', async () => {
+    partial = true;
+    const { client, audit } = await connect('write');
+    const items = [
+      { UPLOAD_SER_NO: '1', IO_DATE: todaySeoul(), CUST: 'C1', WH_CD: '100', PROD_CD: 'P1', QTY: '10', PRICE: '100', SUPPLY_AMT: '1000', VAT_AMT: '100' },
+    ];
+    const preview = JSON.parse(text(await client.callTool({ name: 'ecount_create_purchase', arguments: { account: '222222', items } })));
+    const r = await client.callTool({ name: 'ecount_confirm_save', arguments: { token: preview.token } });
+    expect(r.isError).toBe(true);
+    const done = JSON.parse(text(r));
+    expect(done.saved).toBe(false);
+    expect(done.주의).toContain('1건은 저장되고 1건은 실패');
+    expect(done.failedDetails).toHaveLength(1);
+    const log = (await readFile(audit.path, 'utf-8')).trim().split('\n').map((l) => JSON.parse(l));
+    expect(log.at(-1).event).toBe('partial');
   });
 
   it('없는 계정은 받지 않는다', async () => {

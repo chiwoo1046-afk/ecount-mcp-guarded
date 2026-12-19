@@ -1,6 +1,28 @@
 {
-  "labels": { "111111": "생산", "222222": "판매A", "333333": "판매B" },
-  "productionAccounts": ["111111"],
-  "consumableWarehouses": ["104", "204"],
-  "warehousePrefixes": { "222222": ["1"], "333333": ["2", "5"] }
+  "labels": {
+    "111111": "생산",
+    "222222": "판매A",
+    "333333": "판매B"
+  },
+  "productionAccounts": [
+    "111111"
+  ],
+  "consumableWarehouses": [
+    "104",
+    "204"
+  ],
+  "warehousePrefixes": {
+    "222222": [
+      "1"
+    ],
+    "333333": [
+      "2",
+      "5"
+    ]
+  },
+  "expectFields": {
+    "purchase": {
+      "IO_TYPE": "21"
+    }
+  }
 }

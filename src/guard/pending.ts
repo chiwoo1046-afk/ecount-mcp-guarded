@@ -25,7 +25,7 @@ export interface PendingSave {
 }
 
 export interface AuditEvent {
-  event: 'preview' | 'rejected' | 'saved' | 'failed' | 'cancelled' | 'expired';
+  event: 'preview' | 'rejected' | 'saved' | 'partial' | 'save_failed' | 'failed' | 'cancelled' | 'expired';
   token?: string;
   kind?: SaveKind;
   account?: string;

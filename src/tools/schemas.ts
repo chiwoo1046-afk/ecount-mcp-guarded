@@ -250,8 +250,59 @@ export const GetPurchaseOrdersSchema = {
   page: z.number().int().min(1).optional().describe('페이지 (선택, 기본 1). 한 페이지 100건. 다음 페이지도 10분에 1번'),
 };
 
+/**
+ * 구매입력 한 줄 (공식 설명서 구매입력API, 2026-12-19 대조)
+ *
+ * - QTY는 이카운트 필수. 단가·공급가액·부가세는 자동계산되지 않고 비우면 0원.
+ * - 모르는 칸은 받지 않는다(.strict): 오타 칸이 조용히 버려져 빈 값으로 저장되는 일을 막는다.
+ * - 추가항목(ADD_*)은 입력화면 양식에 따라 회사마다 달라서 받지 않는다.
+ */
+const PurchaseItem = z
+  .object({
+    UPLOAD_SER_NO: UploadSerNo.describe('전표 묶음 순번(최대 4자). 같은 번호 = 한 전표'),
+    IO_DATE: OptionalDateString.describe('일자 YYYYMMDD (선택). 비우면 입력화면 기본값'),
+    CUST: CustomerCode.optional().describe('거래처코드 (등록된 코드)'),
+    CUST_DES: z.string().max(100).optional().describe('거래처명 (선택)'),
+    EMP_CD: z.string().max(30).optional().describe('담당자 코드 또는 이름 (선택)'),
+    WH_CD: WarehouseCode.optional().describe('입고창고코드'),
+    IO_TYPE: z.string().max(2).optional().describe('거래유형 코드 (선택). 비우면 기본 거래유형'),
+    EXCHANGE_TYPE: z.string().max(5).optional().describe('외화코드 (외화 거래일 때)'),
+    EXCHANGE_RATE: z.string().optional().describe('환율 (외화 거래일 때)'),
+    SITE: z.string().max(100).optional().describe('부서코드 (필수로 설정된 회사만)'),
+    PJT_CD: z.string().max(14).optional().describe('프로젝트 (선택)'),
+    DOC_NO: z.string().max(30).optional().describe('구매No. (선택). 명세서 번호 등'),
+    TTL_CTT: z.string().max(200).optional().describe('제목 (제목 기본값이 직접입력일 때만)'),
+    U_MEMO1: z.string().max(200).optional(),
+    U_MEMO2: z.string().max(200).optional(),
+    U_MEMO3: z.string().max(200).optional(),
+    U_MEMO4: z.string().max(200).optional(),
+    U_MEMO5: z.string().max(200).optional(),
+    U_TXT1: z.string().max(2000).optional().describe('장문형식1'),
+    ORD_DATE: OptionalDateString.describe('연동할 발주 일자 YYYYMMDD (발주 연동 때)'),
+    ORD_NO: z.string().max(4).optional().describe('연동할 발주 번호 (일자 뒤 번호)'),
+    PROD_CD: ProductCode.describe('품목코드 (필수)'),
+    PROD_DES: z.string().max(100).optional().describe('품목명 (선택)'),
+    SIZE_DES: z.string().max(100).optional().describe('규격 (선택)'),
+    QTY: Quantity.describe('수량 (필수). 소수 2자리까지'),
+    UQTY: Quantity.optional().describe('추가수량 (선택)'),
+    PRICE: Amount.optional().describe('단가. 비우면 0원'),
+    USER_PRICE_VAT: Amount.optional().describe('단가(vat포함). 넣어도 공급가액·부가세는 자동계산 안 됨'),
+    SUPPLY_AMT_F: Amount.optional().describe('공급가액(외화)'),
+    SUPPLY_AMT: Amount.optional().describe('공급가액(원화). 자동계산 안 됨, 비우면 0원'),
+    VAT_AMT: Amount.optional().describe('부가세. 자동계산 안 됨, 비우면 0원'),
+    REMARKS: z.string().max(200).optional().describe('적요'),
+    ITEM_CD: z.string().max(14).optional().describe('관리항목'),
+    P_AMT1: Amount.optional(),
+    P_AMT2: Amount.optional(),
+    P_REMARKS1: z.string().max(100).optional(),
+    P_REMARKS2: z.string().max(100).optional(),
+    P_REMARKS3: z.string().max(100).optional(),
+    CUST_AMT: Amount.optional().describe('부대비용 (택배비 등, 품목별로 나눠 입력)'),
+  })
+  .strict();
+
 export const CreatePurchaseSchema = {
-  items: z.array(SalesItemBase).min(1).max(300).describe(
+  items: z.array(PurchaseItem).min(1).max(300).describe(
     '구매 품목 목록. 1~300건. UPLOAD_SER_NO가 같은 항목들은 하나의 구매전표로 묶임'
   ),
 };

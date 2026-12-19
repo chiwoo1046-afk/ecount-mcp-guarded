@@ -68,6 +68,14 @@ export function todaySeoul(now: Date = new Date()): string {
   return k.toISOString().slice(0, 10).replace(/-/g, '');
 }
 
+/** 소수점 아래 자릿수 */
+function decimals(v: unknown): number {
+  const s = str(v);
+  if (s === undefined) return 0;
+  const m = /\.(\d*?)0*$/.exec(s.replace(/,/g, ''));
+  return m ? m[1].length : 0;
+}
+
 function lineName(i: number, row: Row): string {
   const prod = str(row.PROD_CD) ?? str(row.CUST_CD) ?? '?';
   return `${i + 1}번 줄(${prod})`;
@@ -143,6 +151,42 @@ export function checkItems(
           if (days > 0) warnings.push(`${name}: 미래 일자입니다 (${ioDate})`);
           if (days < -45) warnings.push(`${name}: 45일보다 오래된 일자입니다 (${ioDate})`);
         }
+      }
+    }
+
+    // 회사별 기대값 (예: 거래유형 21, 담당자 비움)
+    for (const [field, expected] of Object.entries(rules.expectFields[kind] ?? {})) {
+      const actual = str(row[field]) ?? '';
+      if (actual !== expected) {
+        warnings.push(
+          expected === ''
+            ? `${name}: ${field}는 비워 두는 칸입니다 (지금 ${actual})`
+            : `${name}: ${field}가 보통 값 ${expected}와 다릅니다 (지금 ${actual || '비어 있음'})`
+        );
+      }
+    }
+
+    // 구매입력 공식 설명서 (2026-12-19 대조): 자동계산 없음, 자릿수
+    if (kind === 'purchase') {
+      if (decimals(row.QTY) > 2) {
+        warnings.push(`${name}: 수량 ${str(row.QTY)}은 소수 2자리를 넘습니다 (이카운트 구매입력은 2자리까지)`);
+      }
+      for (const [k, label] of [['PRICE', '단가'], ['SUPPLY_AMT', '공급가액'], ['VAT_AMT', '부가세']] as const) {
+        if (decimals(row[k]) > 0) {
+          warnings.push(`${name}: ${label} ${str(row[k])}에 소수가 있습니다 (이카운트는 소수 0자리)`);
+        }
+      }
+      if (str(row.PRICE) !== undefined && str(row.SUPPLY_AMT) === undefined) {
+        warnings.push(`${name}: 단가만 있고 공급가액이 없습니다. 공급가액·부가세는 자동계산되지 않아 0원이 됩니다`);
+      }
+      if (str(row.SUPPLY_AMT) !== undefined && str(row.VAT_AMT) === undefined) {
+        warnings.push(`${name}: 부가세가 없습니다. 자동계산되지 않아 0원이 됩니다`);
+      }
+      if (str(row.USER_PRICE_VAT) !== undefined && str(row.SUPPLY_AMT) === undefined) {
+        warnings.push(`${name}: 단가(vat포함)만 넣으면 공급가액·부가세가 0원으로 들어갑니다`);
+      }
+      if ((str(row.ORD_DATE) === undefined) !== (str(row.ORD_NO) === undefined)) {
+        warnings.push(`${name}: 발주 연동은 발주일자(ORD_DATE)와 발주번호(ORD_NO)를 같이 넣어야 합니다`);
       }
     }
 
