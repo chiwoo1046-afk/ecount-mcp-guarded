@@ -1,0 +1,53 @@
+{
+  "name": "ecount-mcp-guarded",
+  "version": "0.2.0",
+  "description": "이카운트 오픈 API MCP 서버: 여러 회사코드, 조회 전용 기본, 저장 전 미리보기·확인 (cobbleai/mcp-server-ecount 수정판)",
+  "author": "원본: Gilbreth / cobbleai",
+  "license": "MIT",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "bin": {
+    "ecount-mcp-guarded": "dist/index.js"
+  },
+  "scripts": {
+    "build": "tsc",
+    "start": "node dist/index.js",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint src --ext .ts",
+    "clean": "rm -rf dist",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:coverage": "vitest run --coverage"
+  },
+  "keywords": [
+    "mcp",
+    "ecount",
+    "erp",
+    "model-context-protocol",
+    "anthropic",
+    "claude"
+  ],
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.0.0",
+    "zod": "^3.25.0"
+  },
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "dotenv-cli": "^11.0.0",
+    "memfs": "^4.15.0",
+    "tsx": "^4.0.0",
+    "typescript": "^5.0.0",
+    "vitest": "^2.1.8"
+  },
+  "private": true,
+  "files": [
+    "dist",
+    "rules.example.json",
+    "README.md",
+    "LICENSE"
+  ]
+}
