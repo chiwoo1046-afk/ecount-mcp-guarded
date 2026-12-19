@@ -26,7 +26,8 @@
 ## 도구
 
 - 조회(항상): `ecount_test_connection`, `ecount_server_status`, `ecount_get_product(s)`, `ecount_get_inventory(_list)`,
-  `ecount_get_inventory_by_warehouse(_list)`, `ecount_get_purchase_orders`
+  `ecount_get_inventory_by_warehouse(_list)`, `ecount_get_purchase_orders`,
+  `ecount_match_purchase_orders`(입고 명세서 줄을 발주서와 대조: 일치·수량 다름·발주 없음·납기 지남. 조회만, 30일·100건까지)
 - 저장 준비(write 모드): `ecount_create_purchase`, `ecount_create_sale`, `ecount_create_goods_receipt`,
   `ecount_create_goods_issued`, `ecount_create_job_order`, `ecount_create_product`, `ecount_create_customer`
 - 확인(write 모드): `ecount_list_pending`, `ecount_cancel_save`, **`ecount_confirm_save`**

@@ -7,6 +7,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { checkItems, todaySeoul } from './rules.js';
 import { PendingStore, AuditLog } from './pending.js';
+import { matchPurchaseOrders, poWindow } from './po-match.js';
 import { loadConfigFromEnv, loadRules, parseRules, EMPTY_RULES, type CompanyRules } from '../types/config.js';
 import { writeFile } from 'node:fs/promises';
 import { registerTools } from '../tools/register.js';
@@ -112,6 +113,58 @@ describe('checkItems', () => {
 
   it('한국 날짜로 오늘을 계산한다', () => {
     expect(todaySeoul(new Date('2026-12-18T15:30:00Z'))).toBe('20261219');
+  });
+});
+
+describe('발주 대조', () => {
+  const orders = [
+    { ORD_DATE: '20261210', ORD_NO: '3', CUST: 'C1', PROD_CD: 'P1', QTY: '600', TIME_DATE: '20261215' },
+    { ORD_DATE: '20261211', ORD_NO: '1', CUST: 'C1', PROD_CD: 'P2', QTY: '1,000' },
+    { ORD_DATE: '20261212', ORD_NO: '2', CUST: 'C2', PROD_CD: 'P1', QTY: '50' },
+  ];
+
+  it('일치·수량 다름·발주 없음을 가른다', () => {
+    const r = matchPurchaseOrders(
+      [
+        { CUST: 'C1', PROD_CD: 'P1', QTY: '600', IO_DATE: '20261214' },
+        { CUST: 'C1', PROD_CD: 'P2', QTY: '400', IO_DATE: '20261214' },
+        { CUST: 'C1', PROD_CD: 'P9', QTY: '1', IO_DATE: '20261214' },
+      ],
+      orders
+    );
+    expect(r.map((l) => l.판정)).toEqual(['일치', '수량 다름', '발주 없음']);
+    expect(r[0].발주[0]).toMatchObject({ 발주일자: '20261210', 발주번호: '3', 납기: '20261215' });
+    expect(r[1].메모.join(' ')).toContain('분할 입고');
+    expect(r[1].메모.join(' ')).toContain('납기 칸이 없어');
+  });
+
+  it('같은 품목 여러 줄은 합쳐서 보고, 납기보다 늦으면 알린다', () => {
+    const r = matchPurchaseOrders(
+      [
+        { CUST: 'C1', PROD_CD: 'P1', QTY: '300', IO_DATE: '20261216' },
+        { CUST: 'C1', PROD_CD: 'P1', QTY: '300', IO_DATE: '20261217' },
+      ],
+      orders
+    );
+    expect(r).toHaveLength(1);
+    expect(r[0].판정).toBe('일치');
+    expect(r[0].메모.join(' ')).toContain('납기(20261215)보다 늦게');
+  });
+
+  it('다른 칸 이름(IO_DATE·IO_NO·CUST_CD)도 읽는다', () => {
+    const r = matchPurchaseOrders([{ CUST: 'C3', PROD_CD: 'P1', QTY: '5' }], [
+      { IO_DATE: '20261201-4', IO_NO: '4', CUST_CD: 'C3', PROD_CD: 'P1', QTY: '5' },
+    ]);
+    expect(r[0]).toMatchObject({ 판정: '일치', 발주: [{ 발주일자: '20261201', 발주번호: '4' }] });
+  });
+
+  it('조회 기간은 마지막 일자 기준 30일, 더 넓으면 알린다', () => {
+    expect(poWindow([{ IO_DATE: '20261219' }, { IO_DATE: '20261201' }], '20261219')).toEqual({
+      from: '20261119',
+      to: '20261219',
+      tooWide: false,
+    });
+    expect(poWindow([{ IO_DATE: '20261219' }, { IO_DATE: '20261101' }], '20261219').tooWide).toBe(true);
   });
 });
 
@@ -260,6 +313,7 @@ describe('registerTools', () => {
     const { client } = await connect('readonly');
     const names = (await client.listTools()).tools.map((t) => t.name);
     expect(names).toContain('ecount_get_products');
+    expect(names).toContain('ecount_match_purchase_orders');
     expect(names.some((n) => n.startsWith('ecount_create_'))).toBe(false);
     expect(names).not.toContain('ecount_confirm_save');
   });

@@ -16,7 +16,8 @@ import type { SaveApiResponseData } from '../types/api.js';
 import { EMPTY_RULES, type CompanyRules, type ServerMode } from '../types/config.js';
 import { formatErrorMessage } from '../utils/errors.js';
 import { getLogger } from '../utils/logger.js';
-import { accountName, checkItems, summarize, KIND_LABELS, type SaveKind } from '../guard/rules.js';
+import { accountName, checkItems, summarize, todaySeoul, KIND_LABELS, type SaveKind } from '../guard/rules.js';
+import { matchPurchaseOrders, poWindow } from '../guard/po-match.js';
 import type { AuditLog, PendingStore } from '../guard/pending.js';
 
 import * as schemas from './schemas.js';
@@ -292,6 +293,57 @@ export function registerTools(server: McpServer, ctx: RegisterContext): void {
     }
   );
 
+  server.tool(
+    'ecount_match_purchase_orders',
+    '발주 대조(조회만). 명세서 줄(거래처·품목·수량·일자)을 같은 기간 발주서와 맞춰 봅니다: 일치 / 수량 다름 / 발주 없음, 납기보다 늦은 입고. ' +
+      '구매입력 미리보기 전에 쓰세요. 발주서는 마지막 명세서 일자 기준 30일 전부터 1쪽(100건)만 봅니다. ' +
+      '이미 입고 처리된 발주인지는 알 수 없습니다. [호출제한: 발주 계정마다 10분/1회, 결과 10분 캐시]',
+    {
+      account: AccountSchema.describe('발주서를 볼 계정 (발주를 넣은 계정)'),
+      items: z
+        .array(
+          z.object({
+            CUST: z.string().max(30).optional().describe('거래처코드'),
+            PROD_CD: z.string().min(1).max(20).describe('품목코드'),
+            QTY: z.string().describe('명세서 수량'),
+            IO_DATE: z.string().regex(/^\d{8}$/).optional().describe('입고일 YYYYMMDD'),
+          })
+        )
+        .min(1)
+        .max(300)
+        .describe('대조할 명세서 줄'),
+    },
+    async ({ account, items }) => {
+      try {
+        const win = poWindow(items, todaySeoul());
+        if (win.tooWide) {
+          return formatError(
+            new Error(`명세서 일자가 30일보다 넓게 퍼져 있습니다. ${win.from} 이후 줄끼리 나눠서 대조하세요 (발주서조회 30일 제한)`)
+          );
+        }
+        const { orders, totalCount } = await clientOf(account).getPurchaseOrders({
+          BASE_DATE_FROM: win.from,
+          BASE_DATE_TO: win.to,
+          PAGE_CURRENT: 1,
+        });
+        const lines = matchPurchaseOrders(items, orders as unknown as Record<string, unknown>[]);
+        const count = (v: string) => lines.filter((l) => l.판정 === v).length;
+        return formatResult({
+          account: accountName(account, rules),
+          발주서기간: win,
+          발주서건수: { 받은건수: orders.length, 전체: totalCount },
+          ...(totalCount > orders.length
+            ? { 주의: `발주서가 ${totalCount}건이라 앞 ${orders.length}건만 대조했습니다. '발주 없음'이 나와도 실제로는 있을 수 있습니다` }
+            : {}),
+          요약: { 일치: count('일치'), 수량다름: count('수량 다름'), 발주없음: count('발주 없음') },
+          결과: lines,
+        });
+      } catch (error) {
+        return formatError(error);
+      }
+    }
+  );
+
   if (ctx.mode !== 'write') {
     logger.info('readonly 모드: 저장 도구는 등록하지 않음');
     return;
@@ -369,7 +421,7 @@ export function registerTools(server: McpServer, ctx: RegisterContext): void {
 
   server.tool(
     'ecount_create_purchase',
-    '구매입력(구매전표) 준비. 명세서 내용을 넣습니다. UPLOAD_SER_NO가 같은 줄은 한 전표.' + stageNote,
+    '구매입력(구매전표) 준비. 명세서 내용을 넣습니다. UPLOAD_SER_NO가 같은 줄은 한 전표. 먼저 ecount_match_purchase_orders로 발주와 대조하세요.' + stageNote,
     { account: AccountSchema, ...schemas.CreatePurchaseSchema },
     async ({ account, items }) =>
       stage('purchase', account, items, (c) => c.createPurchase(items))
